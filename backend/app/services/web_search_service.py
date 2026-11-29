@@ -59,7 +59,15 @@ def _run_search(query: str, max_results: int = 6) -> list[dict[str, str]]:
 
 def search_exhibition_contractors(requirements: dict[str, Any]) -> list[dict[str, str]]:
     location = _normalize_location(requirements.get("location", "Dubai"))
-    budget = int(requirements.get("budget") or 0)
+    try:
+        from app.services.consultation_report_service import _coerce_user_budget
+
+        budget = _coerce_user_budget(requirements.get("budget"))
+    except Exception:
+        try:
+            budget = int(requirements.get("budget") or 0)
+        except (TypeError, ValueError):
+            budget = 0
     booth_size = requirements.get("booth_size") or "6x6"
     industry = requirements.get("industry") or "exhibition"
 

@@ -287,14 +287,26 @@ def _last_assistant_message(messages: list[dict]) -> str:
 
 
 def _sanitize_requirements(requirements: dict) -> dict:
+    raw_budget = requirements.get("budget")
+    if isinstance(raw_budget, str):
+        requirements["budget"] = _parse_budget_amount(raw_budget)
+
     budget = requirements.get("budget")
     booth_size = requirements.get("booth_size") or ""
 
-    if budget is not None and booth_size:
+    if (
+        budget is not None
+        and booth_size
+        and isinstance(budget, (int, float))
+        and not isinstance(budget, bool)
+    ):
         size_digits = re.sub(r"[^0-9]", "", booth_size)
         if size_digits and budget == int(size_digits):
             requirements["budget"] = None
-        if budget < 500 and "x" in booth_size.lower():
+        elif budget < 500 and "x" in booth_size.lower():
+            requirements["budget"] = None
+        elif budget > 5_000_000:
+            # Concatenated range digits from summary editors (e.g. 4000090000).
             requirements["budget"] = None
 
     return requirements

@@ -4,6 +4,7 @@ import {
   FIELD_ORDER,
   FIELD_QUESTIONS,
   formatRequirementValue,
+  parseBudgetInput,
 } from "../utils/intake";
 
 function toEditableValue(key, value) {
@@ -20,9 +21,8 @@ function fromEditableValue(key, raw) {
     return text.split(",").map((part) => part.trim()).filter(Boolean);
   }
   if (key === "budget") {
-    const digits = text.replace(/[^\d.]/g, "");
-    const num = Number(digits);
-    if (Number.isFinite(num) && digits) return num;
+    // Never concatenate range digits ("40,000–90,000" → 4000090000).
+    return parseBudgetInput(text);
   }
   return text;
 }

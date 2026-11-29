@@ -301,6 +301,13 @@ def update_requirements(
 
     current = get_requirements(session_id) or {}
     merged = {**current, **(data.requirements or {})}
+    # Coerce budget before persist — summary editors used to concatenate range
+    # digits ("40,000–90,000" → 4000090000) and free-text like "flexible".
+    if "budget" in merged:
+        from app.services.consultation_report_service import _coerce_user_budget
+
+        coerced = _coerce_user_budget(merged.get("budget"))
+        merged["budget"] = coerced if coerced > 0 else None
     save_requirements(session_id, merged)
     updated = get_requirements(session_id)
 

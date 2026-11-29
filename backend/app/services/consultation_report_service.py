@@ -84,8 +84,54 @@ def _vision_tier(requirements: dict[str, Any]) -> str:
     return "standard"
 
 
+def _coerce_user_budget(raw: Any) -> int:
+    """Normalize budget to a plausible AED int.
+
+    Summary/Project Brief editors historically concatenated range digits
+    (e.g. "40,000–90,000" → 4000090000), which poisoned consultation math.
+    Reject absurd magnitudes and non-numeric free text.
+    """
+    if raw is None or raw == "":
+        return 0
+    if isinstance(raw, bool):
+        return 0
+    if isinstance(raw, (int, float)):
+        amount = int(raw)
+        if amount <= 0 or amount > 5_000_000:
+            return 0
+        return amount
+    if isinstance(raw, str):
+        text = raw.strip()
+        if not text:
+            return 0
+        # Prefer the shared chat parser presets when available.
+        try:
+            from app.services.gemma_service import _parse_budget_amount
+
+            parsed = _parse_budget_amount(text)
+            if parsed is not None and 0 < parsed <= 5_000_000:
+                return int(parsed)
+        except Exception:
+            pass
+        try:
+            normalized = text.replace(",", "").replace("–", "-").replace("—", "-")
+            amount = int(float(normalized.split("-")[0].strip()))
+            if amount <= 0 or amount > 5_000_000:
+                return 0
+            return amount
+        except (TypeError, ValueError):
+            return 0
+    try:
+        amount = int(raw)
+        if amount <= 0 or amount > 5_000_000:
+            return 0
+        return amount
+    except (TypeError, ValueError):
+        return 0
+
+
 def analyze_budget(requirements: dict[str, Any]) -> dict[str, Any]:
-    user_budget = int(requirements.get("budget") or 0)
+    user_budget = _coerce_user_budget(requirements.get("budget"))
     width, depth, sqm = _parse_booth_size(requirements.get("booth_size", "6x6"))
     complexity = _complexity_score(requirements)
 

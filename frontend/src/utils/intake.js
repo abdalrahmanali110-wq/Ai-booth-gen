@@ -157,4 +157,84 @@ export function formatRequirementValue(key, value) {
   return String(value);
 }
 
+/**
+ * Parse free-text budget input into a single AED amount.
+ *
+ * IMPORTANT: never concatenate all digits in the string. Range answers from the
+ * intake UI (e.g. "40,000–90,000 AED") would become 4000090000 and corrupt
+ * consultation / proposal math.
+ *
+ * Mirrors backend gemma_service._parse_budget_amount presets where possible.
+ */
+export function parseBudgetInput(raw) {
+  if (raw === null || raw === undefined) return null;
+  if (typeof raw === "number") {
+    if (!Number.isFinite(raw) || raw <= 0) return null;
+    // Guard against already-concatenated range values persisted earlier.
+    if (raw > 5_000_000) return null;
+    return Math.round(raw);
+  }
+
+  const text = String(raw).trim();
+  if (!text) return null;
+
+  const normalized = text
+    .toLowerCase()
+    .replace(/,/g, "")
+    .replace(/[–—]/g, "-")
+    .trim();
+
+  if (
+    /under\s*40/.test(normalized) ||
+    /under\s*40000/.test(normalized) ||
+    /under\s*\$?\s*10/.test(normalized)
+  ) {
+    return 35000;
+  }
+  if (
+    /180\s*000\+/.test(normalized) ||
+    /180k\+/.test(normalized) ||
+    /\$?50k\+/.test(normalized)
+  ) {
+    return 200000;
+  }
+  if (
+    /90\s*000\s*-\s*180/.test(normalized) ||
+    /90k\s*-\s*180k/.test(normalized) ||
+    /\$?25k\s*-\s*\$?50k/.test(normalized) ||
+    /25k\s*-\s*50k/.test(normalized)
+  ) {
+    return 140000;
+  }
+  if (
+    /40\s*000\s*-\s*90/.test(normalized) ||
+    /40k\s*-\s*90k/.test(normalized) ||
+    /\$?10k\s*-\s*\$?25k/.test(normalized) ||
+    /10k\s*-\s*25k/.test(normalized)
+  ) {
+    return 70000;
+  }
+
+  const kMatch = normalized.match(/(\d+(?:\.\d+)?)\s*k\b/);
+  if (kMatch) {
+    const amount = Math.round(Number.parseFloat(kMatch[1]) * 1000);
+    return amount > 0 && amount <= 5_000_000 ? amount : null;
+  }
+
+  // Collect standalone amounts (>= 500). Two amounts ⇒ treat as a range midpoint.
+  const amounts = [];
+  for (const match of normalized.matchAll(/\d+/g)) {
+    const value = parseInt(match[0], 10);
+    if (value >= 500) amounts.push(value);
+  }
+  if (amounts.length >= 2) {
+    const mid = Math.round((amounts[0] + amounts[1]) / 2);
+    return mid > 0 && mid <= 5_000_000 ? mid : null;
+  }
+  if (amounts.length === 1) {
+    return amounts[0] <= 5_000_000 ? amounts[0] : null;
+  }
+  return null;
+}
+
 export { FIELD_ORDER };
