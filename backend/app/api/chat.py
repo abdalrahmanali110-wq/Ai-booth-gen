@@ -16,6 +16,10 @@ from app.services.agent_service import (
     run_generation_pipeline,
     save_requirements,
 )
+from app.services.auth_service import (
+    require_authenticated_user,
+    session_writable_by,
+)
 from app.services.visitor_service import (
     assert_can_generate,
     get_or_create_visitor,
@@ -46,13 +50,31 @@ def _resolve_visitor(x_visitor_id: str | None) -> dict:
         ) from exc
 
 
-def _session_owned(session: dict, visitor_id: str | None) -> bool:
-    if not visitor_id:
-        return True
-    session_visitor = session.get("visitor_id")
-    if not session_visitor:
-        return True
-    return str(session_visitor) == str(visitor_id)
+def _optional_verified_user_id(authorization: str | None) -> str | None:
+    if not authorization:
+        return None
+    try:
+        return str(require_authenticated_user(authorization)["id"])
+    except PermissionError as exc:
+        raise HTTPException(status_code=401, detail=str(exc)) from exc
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+
+def _require_session_writable(
+    session: dict,
+    *,
+    visitor_id: str | None,
+    authorization: str | None,
+) -> None:
+    auth_user_id = _optional_verified_user_id(authorization)
+    if not session_writable_by(
+        session, visitor_id=visitor_id, auth_user_id=auth_user_id
+    ):
+        raise HTTPException(
+            status_code=403,
+            detail="Session does not belong to caller",
+        )
 
 
 @router.get("/sessions")
@@ -206,6 +228,7 @@ def update_session(
     session_id: str,
     data: UpdateSessionRequest,
     x_visitor_id: str | None = Header(default=None, alias="X-Visitor-Id"),
+    authorization: str | None = Header(default=None, alias="Authorization"),
 ):
     title = data.title.strip()
     if not title:
@@ -216,8 +239,9 @@ def update_session(
     )
     if not existing.data:
         raise HTTPException(status_code=404, detail="Session not found")
-    if not _session_owned(existing.data[0], x_visitor_id):
-        raise HTTPException(status_code=403, detail="Session does not belong to visitor")
+    _require_session_writable(
+        existing.data[0], visitor_id=x_visitor_id, authorization=authorization
+    )
 
     response = (
         supabase.table("chat_sessions")
@@ -236,14 +260,16 @@ def update_session(
 def delete_session(
     session_id: str,
     x_visitor_id: str | None = Header(default=None, alias="X-Visitor-Id"),
+    authorization: str | None = Header(default=None, alias="Authorization"),
 ):
     existing = (
         supabase.table("chat_sessions").select("*").eq("id", session_id).execute()
     )
     if not existing.data:
         raise HTTPException(status_code=404, detail="Session not found")
-    if not _session_owned(existing.data[0], x_visitor_id):
-        raise HTTPException(status_code=403, detail="Session does not belong to visitor")
+    _require_session_writable(
+        existing.data[0], visitor_id=x_visitor_id, authorization=authorization
+    )
 
     try:
         supabase.table("chat_messages").delete().eq(
@@ -290,14 +316,16 @@ def update_requirements(
     session_id: str,
     data: UpdateRequirementsRequest,
     x_visitor_id: str | None = Header(default=None, alias="X-Visitor-Id"),
+    authorization: str | None = Header(default=None, alias="Authorization"),
 ):
     existing = (
         supabase.table("chat_sessions").select("*").eq("id", session_id).execute()
     )
     if not existing.data:
         raise HTTPException(status_code=404, detail="Session not found")
-    if not _session_owned(existing.data[0], x_visitor_id):
-        raise HTTPException(status_code=403, detail="Session does not belong to visitor")
+    _require_session_writable(
+        existing.data[0], visitor_id=x_visitor_id, authorization=authorization
+    )
 
     current = get_requirements(session_id) or {}
     merged = {**current, **(data.requirements or {})}
@@ -331,6 +359,7 @@ def get_messages(session_id: str):
 def send_message(
     data: ChatMessageRequest,
     x_visitor_id: str | None = Header(default=None, alias="X-Visitor-Id"),
+    authorization: str | None = Header(default=None, alias="Authorization"),
 ):
     visitor = _resolve_visitor(x_visitor_id)
     session_response = (
@@ -344,8 +373,9 @@ def send_message(
         raise HTTPException(status_code=404, detail="Session not found")
 
     session = session_response.data[0]
-    if not _session_owned(session, visitor["id"]):
-        raise HTTPException(status_code=403, detail="Session does not belong to visitor")
+    _require_session_writable(
+        session, visitor_id=visitor["id"], authorization=authorization
+    )
 
     supabase.table("chat_messages").insert(
         {
@@ -419,6 +449,7 @@ def send_message(
 def generate_from_session(
     session_id: str,
     x_visitor_id: str | None = Header(default=None, alias="X-Visitor-Id"),
+    authorization: str | None = Header(default=None, alias="Authorization"),
 ):
     visitor = _resolve_visitor(x_visitor_id)
     session_response = (
@@ -432,8 +463,9 @@ def generate_from_session(
         raise HTTPException(status_code=404, detail="Session not found")
 
     session = session_response.data[0]
-    if not _session_owned(session, visitor["id"]):
-        raise HTTPException(status_code=403, detail="Session does not belong to visitor")
+    _require_session_writable(
+        session, visitor_id=visitor["id"], authorization=authorization
+    )
 
     try:
         assert_can_generate(visitor_id=visitor["id"])

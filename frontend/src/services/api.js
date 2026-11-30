@@ -17,6 +17,11 @@ api.interceptors.request.use((config) => {
   if (auth?.auth_user_id) {
     config.headers["X-Auth-User-Id"] = auth.auth_user_id;
   }
+  // Verified Supabase JWT — required for claimed-session writes on a new device
+  // where X-Visitor-Id no longer matches the original anonymous visitor.
+  if (auth?.access_token) {
+    config.headers.Authorization = `Bearer ${auth.access_token}`;
+  }
   return config;
 });
 
