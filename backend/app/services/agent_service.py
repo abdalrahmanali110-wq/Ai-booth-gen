@@ -585,6 +585,10 @@ def run_generation_pipeline(session_id: str) -> dict[str, Any]:
         saved_suppliers.append(supplier_response.data[0])
 
     budget_analysis = consultation_report["budget_analysis"]
+    # user_budget / market_range_high are already full-booth totals for this
+    # size (analyze_budget scales by sqm). Do not pass booth_size into
+    # calculate_budget or the size_multiplier will inflate estimated_budget
+    # again (e.g. 9x9 @ 90_000 → 176_300).
     build_cost = (
         budget_analysis["user_budget"]
         if budget_analysis["user_budget"]
@@ -592,7 +596,7 @@ def run_generation_pipeline(session_id: str) -> dict[str, Any]:
     )
     budget = calculate_budget(
         [{"estimated_cost": build_cost}],
-        requirements["booth_size"],
+        booth_size=None,
     )
 
     proposal_text = consultation_report["markdown"]
