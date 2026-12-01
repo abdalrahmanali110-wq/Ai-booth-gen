@@ -182,3 +182,19 @@ CREATE TABLE booth_designs (
 
 CREATE INDEX idx_booth_designs_user ON booth_designs(user_id);
 CREATE INDEX idx_booth_designs_created ON booth_designs(created_at DESC);
+
+----------------------------------------------------
+-- ROW LEVEL SECURITY
+-- Anon key is public for Auth; FastAPI uses service role for data.
+-- RLS with no policies blocks direct PostgREST access.
+-- See migrations/010_enable_rls_lock_anon.sql for incremental deploys.
+----------------------------------------------------
+ALTER TABLE users ENABLE ROW LEVEL SECURITY;
+ALTER TABLE booth_requests ENABLE ROW LEVEL SECURITY;
+ALTER TABLE generated_images ENABLE ROW LEVEL SECURITY;
+ALTER TABLE supplier_recommendations ENABLE ROW LEVEL SECURITY;
+ALTER TABLE chat_sessions ENABLE ROW LEVEL SECURITY;
+ALTER TABLE chat_messages ENABLE ROW LEVEL SECURITY;
+ALTER TABLE booth_requirements ENABLE ROW LEVEL SECURITY;
+ALTER TABLE project_proposals ENABLE ROW LEVEL SECURITY;
+ALTER TABLE booth_designs ENABLE ROW LEVEL SECURITY;
