@@ -122,8 +122,20 @@ def _parse_budget_amount(text: str) -> int | None:
     if match:
         return int(float(match.group(1)) * 1000)
 
-    for match in re.finditer(r"\d+", normalized.replace(" ", "")):
+    # Keep "40 000" as forty thousand, but do not glue unrelated tokens
+    # (e.g. "Q4 2026" must not become 42026).
+    spaced = re.search(r"\b(\d{1,3}(?:\s\d{3})+)\b", normalized)
+    if spaced:
+        value = int(spaced.group(1).replace(" ", ""))
+        if value >= 500:
+            return value
+
+    # Raw numbers only — skip calendar years so event dates/names with 2025/2026
+    # are not treated as AED budgets.
+    for match in re.finditer(r"\b\d+\b", normalized):
         value = int(match.group())
+        if 1900 <= value <= 2099:
+            continue
         if value >= 500:
             return value
 
@@ -399,6 +411,15 @@ def _infer_target_field(
 
     if _parse_booth_size(text) and "booth_size" in missing:
         return "booth_size"
+
+    # Event date/name answers often contain years ("Q4 2026", "GITEX 2026").
+    # Prefer the asked field over opportunistic budget detection so those years
+    # are not written as AED budgets while budget is still unanswered.
+    if re.search(r"event date|date", q) and "event_date" in missing:
+        return "event_date"
+    if re.search(r"event name", q) and "event_name" in missing:
+        return "event_name"
+
     if _parse_budget_amount(text) and "budget" in missing:
         return "budget"
     if _parse_open_sides(text) and "open_sides" in missing:
