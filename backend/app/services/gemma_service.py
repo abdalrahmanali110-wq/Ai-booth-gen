@@ -130,6 +130,14 @@ def _parse_budget_amount(text: str) -> int | None:
     return None
 
 
+# Matches booth_requests column widths in database/schema.sql.
+BOOTH_REQUEST_FIELD_LIMITS = {
+    "booth_size": 50,
+    "industry": 100,
+    "theme": 100,  # stored as booth_theme
+}
+
+
 def _parse_booth_size(text: str) -> str | None:
     match = re.search(r"(\d+)\s*[x×]\s*(\d+)", text, re.I)
     if match:
@@ -139,6 +147,40 @@ def _parse_booth_size(text: str) -> str | None:
     if re.search(r"\bbig open booth|two floors|2 floors\b", text, re.I):
         return "9x9"
     return None
+
+
+def coerce_booth_request_fields(requirements: dict) -> dict:
+    """Normalize fields that map onto booth_requests VARCHAR columns.
+
+    Must run before paid image generation so oversize / unparsed values
+    fail closed without orphaning a generated image.
+    """
+    updated = {**requirements}
+
+    raw_size = updated.get("booth_size")
+    if isinstance(raw_size, str):
+        cleaned = raw_size.strip()
+        parsed = _parse_booth_size(cleaned) if cleaned else None
+        if parsed:
+            updated["booth_size"] = parsed
+        elif len(cleaned) > BOOTH_REQUEST_FIELD_LIMITS["booth_size"]:
+            raise ValueError(
+                "Booth size must be a footprint like 6x6 "
+                f"(max {BOOTH_REQUEST_FIELD_LIMITS['booth_size']} characters)."
+            )
+        else:
+            updated["booth_size"] = cleaned or None
+
+    for field, limit in (
+        ("industry", BOOTH_REQUEST_FIELD_LIMITS["industry"]),
+        ("theme", BOOTH_REQUEST_FIELD_LIMITS["theme"]),
+    ):
+        value = updated.get(field)
+        if isinstance(value, str) and len(value) > limit:
+            label = field.replace("_", " ").title()
+            raise ValueError(f"{label} is too long (max {limit} characters).")
+
+    return updated
 
 
 def _parse_industry(text: str) -> str | None:
@@ -479,11 +521,12 @@ def contextual_extract_from_turn(
         return _sanitize_requirements(updated)
 
     if field == "booth_size":
+        # Only store parseable footprints. Free-text answers used to land in
+        # booth_requirements (TEXT) and later crash booth_requests.booth_size
+        # VARCHAR(50) after paid image generation.
         size = _parse_booth_size(text)
         if size:
             updated["booth_size"] = size
-        elif "booth_size" in missing and not re.search(r"design a ", lower):
-            updated["booth_size"] = text
     elif field == "budget":
         amount = _parse_budget_amount(text)
         if amount:

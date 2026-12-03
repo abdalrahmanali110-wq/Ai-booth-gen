@@ -7,6 +7,7 @@ from app.models.chat import DEFAULT_SESSION_TITLE
 from app.services.consultation_report_service import generate_consultation_report
 from app.services.gemma_service import (
     chat_reply,
+    coerce_booth_request_fields,
     contextual_extract_from_turn,
     extract_requirements_from_conversation,
     summarize_known_requirements,
@@ -534,6 +535,10 @@ def run_generation_pipeline(session_id: str) -> dict[str, Any]:
         raise ValueError(
             f"Requirements incomplete. Missing: {', '.join(missing)}"
         )
+
+    # Fail before paid image work if values won't fit booth_requests columns.
+    requirements = coerce_booth_request_fields(requirements)
+    save_requirements(session_id, requirements)
 
     prompt = build_booth_prompt(requirements)
     image_result = generate_booth_image(prompt)
