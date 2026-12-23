@@ -150,9 +150,12 @@ def _parse_industry(text: str) -> str | None:
 
 
 def _is_design_prompt(text: str) -> bool:
+    # Only treat explicit design-brief starters as non-answers.
+    # Do not match "I want" / "I need" — those are common answers to
+    # intake questions (e.g. "What do you want inside your booth?").
     return bool(
         re.search(
-            r"^(design|make|create|build|i want|i need)\b",
+            r"^(design|make|create|build)\b",
             text.strip(),
             re.I,
         )
@@ -458,7 +461,9 @@ def contextual_extract_from_turn(
     if not field:
         return _sanitize_requirements(updated)
 
-    # Never dump a long free-form brief sentence into a single field.
+    # Long answers: try structured parsers where they exist, but never
+    # silently drop a targeted field answer (especially free-text fields
+    # that have no parser entry).
     if len(text) > 48 and field in {
         "brand_name",
         "slogan",
@@ -476,6 +481,12 @@ def contextual_extract_from_turn(
         }
         if field in parsed and parsed[field]:
             updated[field] = parsed[field]
+        elif field == "slogan":
+            updated[field] = "skip" if _is_skip(text) else text
+        else:
+            # Free-text fields (and unparsed brand/theme) keep the answer
+            # when the assistant asked for that field.
+            updated[field] = text
         return _sanitize_requirements(updated)
 
     if field == "booth_size":
