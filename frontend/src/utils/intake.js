@@ -150,11 +150,43 @@ export function isBriefReady(requirements = {}) {
 
 export function formatRequirementValue(key, value) {
   if (value === null || value === undefined || value === "") return "";
-  if (Array.isArray(value)) return value.join(", ");
+  if (Array.isArray(value)) {
+    // Empty array means the visitor chose "None" for interiors.
+    if (key === "special_requirements" && value.length === 0) return "None";
+    return value.join(", ");
+  }
   if (key === "budget" && typeof value === "number") {
     return `${value.toLocaleString()} AED`;
   }
   return String(value);
+}
+
+/** Draft text for summary/brief editors. Empty interiors must show as "None". */
+export function toEditableRequirementValue(key, value) {
+  if (value === null || value === undefined) return "";
+  if (key === "special_requirements" && Array.isArray(value)) {
+    return value.length === 0 ? "None" : value.join(", ");
+  }
+  if (Array.isArray(value)) return value.join(", ");
+  return String(value);
+}
+
+/** Parse editor text back into requirement values for PATCH. */
+export function fromEditableRequirementValue(key, raw) {
+  const text = (raw || "").trim();
+  if (!text) return null;
+  if (key === "special_requirements") {
+    // Explicit "None" (also what toEditableRequirementValue shows for []) → [].
+    // Blank stays null so unanswered interiors are not silently completed.
+    if (/^none$/i.test(text)) return [];
+    return text.split(",").map((part) => part.trim()).filter(Boolean);
+  }
+  if (key === "budget") {
+    const digits = text.replace(/[^\d.]/g, "");
+    const num = Number(digits);
+    if (Number.isFinite(num) && digits) return num;
+  }
+  return text;
 }
 
 export { FIELD_ORDER };

@@ -3,28 +3,9 @@ import {
   FIELD_LABELS,
   FIELD_ORDER,
   FIELD_QUESTIONS,
+  fromEditableRequirementValue,
+  toEditableRequirementValue,
 } from "../utils/intake";
-
-function toEditableValue(key, value) {
-  if (value === null || value === undefined) return "";
-  if (Array.isArray(value)) return value.join(", ");
-  return String(value);
-}
-
-function fromEditableValue(key, raw) {
-  const text = (raw || "").trim();
-  if (!text) return null;
-  if (key === "special_requirements") {
-    if (/^none$/i.test(text)) return [];
-    return text.split(",").map((part) => part.trim()).filter(Boolean);
-  }
-  if (key === "budget") {
-    const digits = text.replace(/[^\d.]/g, "");
-    const num = Number(digits);
-    if (Number.isFinite(num) && digits) return num;
-  }
-  return text;
-}
 
 const FADE_MS = 280;
 
@@ -60,7 +41,7 @@ export default function SummaryConfirmPopup({
     if (!open) return;
     const next = {};
     FIELD_ORDER.forEach((field) => {
-      next[field] = toEditableValue(field, requirements[field]);
+      next[field] = toEditableRequirementValue(field, requirements[field]);
     });
     setDraft(next);
   }, [open, requirements]);
@@ -74,7 +55,7 @@ export default function SummaryConfirmPopup({
     if (busy) return;
     const payload = {};
     FIELD_ORDER.forEach((field) => {
-      payload[field] = fromEditableValue(field, draft[field]);
+      payload[field] = fromEditableRequirementValue(field, draft[field]);
     });
     onGenerate(payload);
   }
