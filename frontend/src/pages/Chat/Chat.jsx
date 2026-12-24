@@ -26,10 +26,12 @@ import { createModel3D, getModel3DJob } from "../../services/model3dService";
 import { completeOAuth } from "../../services/authService";
 import { getSupabaseClient } from "../../services/supabaseClient";
 import {
+  clearPendingAuthSession,
   clearStoredAuth,
   consumePendingConvert,
   getPendingAuthSession,
   getStoredAuth,
+  peekPendingConvertSessionId,
   setStoredAuth,
 } from "../../services/storage";
 import AuthModal from "../../components/AuthModal";
@@ -577,12 +579,10 @@ export default function Chat() {
           window.history.replaceState({}, "", clean);
         }
 
-        const shouldConvert = consumePendingConvert();
-        if (shouldConvert) {
-          setTimeout(() => {
-            if (!cancelled) runConvertTo3D(auth);
-          }, 500);
-        }
+        // Claim session id is consumed; leave pending-convert until the
+        // image/session are loaded (see effect below) so Convert after
+        // Google redirect does not race an empty generationResult.
+        clearPendingAuthSession();
       } catch (err) {
         if (!cancelled) {
           setError(
@@ -598,7 +598,27 @@ export default function Chat() {
     return () => {
       cancelled = true;
     };
-  }, [routeSessionId, sessionId, runConvertTo3D, refreshSessions]);
+  }, [routeSessionId, sessionId, refreshSessions]);
+
+  // Resume Convert-to-3D after OAuth once session image state is available.
+  useEffect(() => {
+    if (!authUser?.auth_user_id) return;
+    const pendingConvertSessionId = peekPendingConvertSessionId();
+    if (!pendingConvertSessionId || pendingConvertSessionId !== sessionId) {
+      return;
+    }
+    if (!generationResult?.generated_image?.image_url) return;
+    if (converting3d || sessionLoading) return;
+    if (!consumePendingConvert()) return;
+    runConvertTo3D(authUser);
+  }, [
+    authUser,
+    sessionId,
+    generationResult,
+    converting3d,
+    sessionLoading,
+    runConvertTo3D,
+  ]);
 
   const submitMessage = useCallback(
     async (rawText) => {

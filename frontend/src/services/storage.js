@@ -52,8 +52,9 @@ export function setPendingAuthSession(sessionId, { convert = false } = {}) {
     } else {
       sessionStorage.removeItem(PENDING_SESSION_KEY);
     }
-    if (convert) {
-      sessionStorage.setItem(PENDING_CONVERT_KEY, "1");
+    if (convert && sessionId) {
+      // Value is the session id so resume only fires for that conversation.
+      sessionStorage.setItem(PENDING_CONVERT_KEY, sessionId);
     } else {
       sessionStorage.removeItem(PENDING_CONVERT_KEY);
     }
@@ -70,13 +71,28 @@ export function getPendingAuthSession() {
   }
 }
 
+export function clearPendingAuthSession() {
+  try {
+    sessionStorage.removeItem(PENDING_SESSION_KEY);
+  } catch {
+    // ignore
+  }
+}
+
+export function peekPendingConvertSessionId() {
+  try {
+    return sessionStorage.getItem(PENDING_CONVERT_KEY) || null;
+  } catch {
+    return null;
+  }
+}
+
 export function consumePendingConvert() {
   try {
-    const pending = sessionStorage.getItem(PENDING_CONVERT_KEY) === "1";
+    const pending = sessionStorage.getItem(PENDING_CONVERT_KEY);
     sessionStorage.removeItem(PENDING_CONVERT_KEY);
-    sessionStorage.removeItem(PENDING_SESSION_KEY);
-    return pending;
+    return pending || null;
   } catch {
-    return false;
+    return null;
   }
 }
