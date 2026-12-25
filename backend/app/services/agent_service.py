@@ -362,13 +362,21 @@ def generate_agent_reply(session_id: str, user_message: str) -> dict[str, Any]:
         history,
         empty_requirements(),
     )
-    # Ensure the latest user turn is always extracted, even if history lag/dedupe
-    # skipped it somehow.
-    requirements = contextual_extract_from_turn(
-        history,
-        user_message,
-        requirements,
-    )
+    # History already includes the just-inserted user row on the normal
+    # /message path. Only re-extract when that turn is missing (lag/dedupe),
+    # otherwise the same answer is applied twice and can spill into the next
+    # missing field after starter hints fill the asked one.
+    last = history[-1] if history else None
+    if (
+        not last
+        or last.get("role") != "user"
+        or last.get("content") != user_message
+    ):
+        requirements = contextual_extract_from_turn(
+            history,
+            user_message,
+            requirements,
+        )
 
     complete = is_complete(requirements)
     missing = get_missing_fields(requirements)

@@ -53,9 +53,13 @@ class HuggingFaceImageProvider(ImageGenerationProvider):
                         provider=provider,
                     )
                     image = client.text_to_image(booth_prompt, model=model)
+                    # generated_images.image_provider is VARCHAR(50); full
+                    # "huggingface-{provider}-{model}" overflows for every
+                    # non-auto HF provider with the default FLUX model.
+                    provider_label = f"huggingface-{provider}-{model}"[:50]
                     return ImageResult(
                         image_bytes=_image_to_bytes(image),
-                        provider=f"huggingface-{provider}-{model}",
+                        provider=provider_label,
                         prompt_used=booth_prompt,
                     )
                 except Exception as exc:
@@ -163,7 +167,7 @@ class RiverflowImageProvider(ImageGenerationProvider):
 
         return ImageResult(
             image_bytes=image_bytes,
-            provider=f"openrouter-{self.model}",
+            provider=f"openrouter-{self.model}"[:50],
             prompt_used=booth_prompt,
         )
 

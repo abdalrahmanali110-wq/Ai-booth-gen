@@ -300,6 +300,12 @@ def _sanitize_requirements(requirements: dict) -> dict:
     return requirements
 
 
+def _field_is_missing(requirements: dict, field: str) -> bool:
+    if field in {"slogan", "event_date", "special_requirements"}:
+        return requirements.get(field) is None
+    return not requirements.get(field)
+
+
 def _missing_fields(requirements: dict) -> list[str]:
     order = [
         "brand_name",
@@ -315,17 +321,7 @@ def _missing_fields(requirements: dict) -> list[str]:
         "special_requirements",
         "budget",
     ]
-    missing = []
-    for field in order:
-        if field in {"slogan", "event_date"}:
-            if requirements.get(field) is None:
-                missing.append(field)
-        elif field == "special_requirements":
-            if requirements.get(field) is None:
-                missing.append(field)
-        elif not requirements.get(field):
-            missing.append(field)
-    return missing
+    return [field for field in order if _field_is_missing(requirements, field)]
 
 
 def _looks_like_event(text: str) -> bool:
@@ -336,6 +332,32 @@ def _looks_like_event(text: str) -> bool:
             re.I,
         )
     )
+
+
+_QUESTION_FIELD_PATTERNS = [
+    (r"brand name", "brand_name"),
+    (r"industry", "industry"),
+    (r"slogan|tagline", "slogan"),
+    (r"event name", "event_name"),
+    (r"event date|date", "event_date"),
+    (r"located|location|city|venue", "location"),
+    (r"booth size|what size|dimensions", "booth_size"),
+    (r"open sides|how many open", "open_sides"),
+    (r"direction|design to feel|theme|style", "theme"),
+    (r"brand colors|colours|color", "brand_colors"),
+    (r"inside your booth|counter|reception|led|shelves", "special_requirements"),
+    (r"budget|aed|dirham", "budget"),
+    (r"logo", "logo"),
+]
+
+
+def _asked_field_from_question(question: str, missing: list[str]) -> str | None:
+    """Map the assistant's question to a still-missing requirement field."""
+    q = question.lower()
+    for pattern, field in _QUESTION_FIELD_PATTERNS:
+        if re.search(pattern, q) and field in missing:
+            return field
+    return None
 
 
 def _apply_starter_prompt_hints(text: str, updated: dict) -> dict:
@@ -395,8 +417,6 @@ def _infer_target_field(
     question: str,
     missing: list[str],
 ) -> str | None:
-    q = question.lower()
-
     if _parse_booth_size(text) and "booth_size" in missing:
         return "booth_size"
     if _parse_budget_amount(text) and "budget" in missing:
@@ -410,24 +430,9 @@ def _infer_target_field(
     if _looks_like_event(text) and "event_name" in missing:
         return "event_name"
 
-    field_by_question = [
-        (r"brand name", "brand_name"),
-        (r"industry", "industry"),
-        (r"slogan|tagline", "slogan"),
-        (r"event name", "event_name"),
-        (r"event date|date", "event_date"),
-        (r"located|location|city|venue", "location"),
-        (r"booth size|what size|dimensions", "booth_size"),
-        (r"open sides|how many open", "open_sides"),
-        (r"direction|design to feel|theme|style", "theme"),
-        (r"brand colors|colours|color", "brand_colors"),
-        (r"inside your booth|counter|reception|led|shelves", "special_requirements"),
-        (r"budget|aed|dirham", "budget"),
-        (r"logo", "logo"),
-    ]
-    for pattern, field in field_by_question:
-        if re.search(pattern, q) and field in missing:
-            return field
+    asked = _asked_field_from_question(question, missing)
+    if asked:
+        return asked
 
     return missing[0] if missing else None
 
@@ -443,6 +448,10 @@ def contextual_extract_from_turn(
     if not text:
         return updated
 
+    question = _last_assistant_message(messages)
+    missing_before_hints = _missing_fields(updated)
+    asked = _asked_field_from_question(question, missing_before_hints)
+
     updated = _apply_starter_prompt_hints(text, updated)
 
     # Starter / design prompts should only contribute extracted hints,
@@ -450,7 +459,13 @@ def contextual_extract_from_turn(
     if _is_design_prompt(text):
         return _sanitize_requirements(updated)
 
-    question = _last_assistant_message(messages)
+    # If structured hints already filled the field the assistant asked about,
+    # stop. Recomputing missing after hints would otherwise spill the same
+    # answer into the next empty field (e.g. industry="Fashion" then
+    # slogan="Fashion", or event_name="GITEX" then location="GITEX").
+    if asked is not None and not _field_is_missing(updated, asked):
+        return _sanitize_requirements(updated)
+
     missing = _missing_fields(updated)
     lower = text.lower()
     field = _infer_target_field(text, question, missing)
