@@ -169,7 +169,9 @@ def _parse_brand_name(text: str) -> str | None:
         r"(?i)\b(?:brand(?:\s+name)?|company|business)\s*(?:is|:)\s*([A-Za-z0-9][\w&.'-]*(?:\s+[A-Za-z0-9][\w&.'-]*){0,3})",
         r"(?i)\bcalled\s+([A-Za-z0-9][\w&.'-]*(?:\s+[A-Za-z0-9][\w&.'-]*){0,2})(?:\s*[,.]|\s+(?:in|at|with|for|booth|stand)|$)",
         r"(?i)\bnamed\s+([A-Za-z0-9][\w&.'-]*(?:\s+[A-Za-z0-9][\w&.'-]*){0,2})(?:\s*[,.]|\s+(?:in|at|with|for|booth|stand)|$)",
-        r"(?i)\bfor\s+([A-Z][\w&.'-]*(?:\s+[A-Z][\w&.'-]*){0,3})(?:\s*[,.]|\s+(?:in|at|with|booth|stand)|$)",
+        # Require real title-case after "for" so IGNORECASE does not treat
+        # "for a tech brand" as a brand name (starters in intake.js).
+        r"(?i)\bfor\s+(?-i:([A-Z][\w&.'-]*(?:\s+[A-Z][\w&.'-]*){0,3}))(?:\s*[,.]|\s+(?:in|at|with|booth|stand)|$)",
     ]
     # Reject captures that are clearly not brand names.
     blocklist = {
@@ -191,8 +193,14 @@ def _parse_brand_name(text: str) -> str | None:
         "trade",
         "show",
         "tech brand",
+        "a tech brand",
         "car brand",
+        "a car brand",
         "food stand",
+        "a food",
+        "a food stand",
+        "government brand",
+        "a government brand",
         "fashion booth",
         "jewelry booth",
     }
@@ -210,6 +218,26 @@ def _parse_brand_name(text: str) -> str | None:
         lowered = candidate.lower()
         if not candidate or lowered in blocklist:
             continue
+        # Category phrases from starters: "Tech Brand", "Food Stand", etc.
+        if re.search(
+            r"(?i)\b(brand|stand|booth|company|business)\s*$",
+            candidate,
+        ) and not re.search(r"(?i)\b(brand\s+name)\s*$", candidate):
+            first = candidate.split()[0].lower()
+            if first in {
+                "a",
+                "an",
+                "the",
+                "tech",
+                "car",
+                "food",
+                "fashion",
+                "jewelry",
+                "government",
+                "auto",
+                "motor",
+            }:
+                continue
         if re.search(r"\d+\s*[x×]\s*\d+", candidate, re.I):
             continue
         if len(candidate) < 2:
